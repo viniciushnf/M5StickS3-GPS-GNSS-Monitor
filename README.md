@@ -379,13 +379,13 @@ For the M5StickS3, these are the recommended pin assignments described for the r
 
 #### Hat2-Bus
 | StickS3 connection | Configure as |
-|---|---|---|
+|---|---|
 | **G44** | RX |
 | **G43** | TX |
 
 #### HY2.0-4P
 | StickS3 connection | Configure as |
-|---|---|---|
+|---|---|
 | **G10** | RX |
 | **G9** | TX |
 
