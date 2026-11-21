@@ -318,6 +318,10 @@ The firmware is designed for GPS/GNSS receivers that output standard **NMEA data
 
 A module is not guaranteed to work simply because it is described as a GPS or GNSS module. Before connecting one, check its documentation to confirm that it can output compatible NMEA data over UART, that its baud rate is supported, and that its voltage and logic levels are safe for the StickS3. Verify compatibility before testing an unfamiliar module.
 
+The following are examples of GPS/GNSS modules that use UART and provide NMEA data: **RYS352A, NEO-6M, NEO-M8N, BN-220, ATGM336H, MAX-M10S, and M5Stack GPS modules**
+
+> **⚠️ Important:** Before connecting a GPS/GNSS module to the StickS3, always check the module's datasheet and verify its **power supply voltage, UART logic levels, pinout, and communication settings**. Specifications may vary between manufacturers, module models, and breakout boards. Make sure that the module is electrically compatible with the StickS3 before connecting it.
+
 ### GPS versus GNSS
 
 **GPS** is the satellite navigation system operated by the United States. **GNSS** is the broader term for Global Navigation Satellite Systems and can include GPS, Galileo, GLONASS, BeiDou, and other satellite constellations. A GNSS receiver that can use multiple constellations may be able to use more satellites in suitable conditions, but actual performance depends on the receiver, antenna, environment, and satellite visibility.
@@ -374,16 +378,18 @@ UART uses crossed signal connections: the module's TX sends data to the firmware
 For the M5StickS3, these are the recommended pin assignments described for the respective connector:
 
 #### Hat2-Bus
-| StickS3 connection | Configure as | Connect to module |
+| StickS3 connection | Configure as |
 |---|---|---|
-| **Hat2-Bus G44** | RX | Module TX |
-| **Hat2-Bus G43** | TX | Module RX |
+| **G44** | RX |
+| **G43** | TX |
 
 #### HY2.0-4P
-| StickS3 connection | Configure as | Connect to module |
+| StickS3 connection | Configure as |
 |---|---|---|
-| **HY2.0-4P G10** | RX | Module TX |
-| **HY2.0-4P G9** | TX | Module RX |
+| **G10** | RX |
+| **G9** | TX |
+
+> Remember that the pin configured as RX on the StickS3 must be connected to the TX pin of the module, and the pin configured as TX on the StickS3 must be connected to the RX pin of the module.
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/viniciushnf/M5StickS3-GPS-GNSS-Monitor/refs/heads/main/images/wiring-diagram.webp" alt="GPS/GNSS UART wiring diagram" width="100%">
