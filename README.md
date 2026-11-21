@@ -378,13 +378,13 @@ UART uses crossed signal connections: the module's TX sends data to the firmware
 For the M5StickS3, these are the recommended pin assignments described for the respective connector:
 
 #### Hat2-Bus
-| StickS3 connection | Configure as |
+| StickS3 Pin | Configure as |
 |---|---|
 | **G44** | RX |
 | **G43** | TX |
 
 #### HY2.0-4P
-| StickS3 connection | Configure as |
+| StickS3 Pin | Configure as |
 |---|---|
 | **G10** | RX |
 | **G9** | TX |
