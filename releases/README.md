@@ -4,6 +4,52 @@ This directory contains the published versions of **GPS & GNSS Monitor** for the
 
 ## Version History
 
+### Version 1.3 — Improved battery monitoring and display behavior
+
+Version 1.3 focuses on improving battery monitoring, GPS/GNSS connection feedback, and display behavior. This release introduces adaptive battery percentage filtering, a new loading indicator while waiting for the first GPS/GNSS fix, automatic screen wake-up events, and several visual and internal improvements. It also updates the settings storage namespace, which affects compatibility with configurations saved by previous firmware versions.
+
+Version released on: December 2, 2026.
+
+#### Added
+
+* **Adaptive Battery Percentage Filtering:** Added a battery monitoring system that applies an adaptive Exponential Moving Average (EMA) filter to reduce fluctuations in the displayed battery percentage. Battery readings are collected every 500 milliseconds and processed using different smoothing levels depending on the current filtered battery level:
+  * **30% or higher:** Uses a strong smoothing factor (Alpha = 0.05), significantly reducing fluctuations and keeping the displayed percentage more stable.
+  * **Between 15% and 30%:** Uses moderate smoothing (Alpha = 0.35), allowing the displayed percentage to respond more quickly to actual battery changes.
+  * **Below 15%:** Uses lighter smoothing (Alpha = 0.70), making the displayed percentage more responsive to battery level changes, providing better accuracy when the battery is running low.
+
+  In addition to filtering, a display threshold prevents small changes from immediately updating the displayed percentage. The minimum filtered change required to update the displayed value also varies according to the battery level: 0.75 percentage points at 30% or higher, 0.50 between 15% and 30%, and 0.25 below 15%. This combination provides greater stability during normal operation while allowing faster updates when the battery level is low.
+
+* **GPS/GNSS Loading Indicator:** Added an animated loading indicator in the bottom-right corner of the display while waiting for the first valid GPS/GNSS position fix. Initially, the indicator displays a 90-degree arc (one-quarter of a circle). Once date information is received from the module, the arc changes to 180 degrees (half a circle), providing visual feedback that communication has started and more information is being received.
+
+* **Automatic Screen Wake-Up:** Added automatic screen activation when the first valid GPS/GNSS fix is obtained or when communication with the module is interrupted and Module Timeout is enabled. This behavior works when Screen Timeout has turned off the display, allowing important GPS/GNSS events to wake the device automatically.
+
+* **Periodic Screen Refresh Without GPS/GNSS Communication:** When communication with the GPS/GNSS module is interrupted, the screen is automatically refreshed every 15 seconds. This ensures that the battery percentage displayed in the header continues to be updated even when no new GPS/GNSS data is being received.
+
+#### Changed and Improved
+
+* **UART Settings:** Renamed the Basic Settings screen to UART Settings to better represent its purpose of configuring the UART communication parameters, including RX GPIO, TX GPIO, and baud rate.
+
+* **Time Stats:** Renamed the Session Info screen to Time Stats, providing a more direct description of the information displayed, including Time in Motion, Trip Time, and Fix Time.
+
+* **Redesigned About Screen:** Reorganized the first About screen to improve the presentation of firmware information. It now displays the raw battery percentage obtained directly from the M5Unified library, without any filtering. The battery percentage shown in the screen header continues to use the adaptive filtering system, allowing users to compare the original battery reading with the filtered value.
+
+* **Altitude Display Spacing:** Fixed an alignment issue between the altitude value and its measurement unit when the altitude was zero. Previously, an unnecessarily large gap could appear between the value and the unit. The positioning has been corrected to maintain consistent spacing.
+
+* **NVS Settings Namespace:** Changed the settings storage namespace from `gpssettings` to `gpsgnssmonitor`. This changes where the firmware reads and saves persistent configuration data in the ESP32's NVS memory. **Users upgrading from version 1.2 may need to configure their settings again**, since settings stored under the previous namespace are not automatically transferred to the new one. The previous settings remain stored under the old namespace but are no longer loaded by version 1.3.
+
+* **Improved GPS/GNSS Timeout Handling:** Improved the handling of interrupted module communication. When Module Timeout is reached, the current speed is reset to zero and movement detection is stopped. This prevents outdated speed information from being treated as current and avoids incorrectly continuing movement-related statistics.
+
+* **Improved Screen Management:** Improved screen refresh scheduling and display state handling, including automatic updates after important events and better coordination between Screen Timeout and Module Timeout.
+
+* **Code and Visual Improvements:** Made internal code improvements to enhance the behavior of existing features, improve code organization, and refine the visual presentation of the interface.
+
+Release files:
+
+* Source code: `GPS_GNSS_Monitor-v1.3.ino`
+* Compiled firmware: `GPS_GNSS_Monitor-v1.3.bin`
+
+---
+
 ### Version 1.2 — Expanded configuration and display customization
 
 Version 1.2 significantly expands the configuration capabilities of GPS & GNSS Monitor, introducing customizable UART pins, advanced display controls, new color options, improved communication monitoring, and enhanced trip statistics. This release also redesigns several screens and makes all settings stored in NVS editable through the firmware interface.
