@@ -1,5 +1,6 @@
 // GPS & GNSS Monitor
-// Firmware Version: 1.2
+// Firmware Version: 1.3
+// Version released on: December 2, 2026
 
 // GPS & GNSS Monitor is a firmware for the M5StickS3 that receives and displays
 // real-time data from a connected GPS/GNSS module. It provides multiple screens
@@ -22,7 +23,7 @@
 // Hat2-Bus: Set G44 as RX and G43 as TX. Connect the GPS/GNSS module's TX -> G44 and RX -> G43.
 // HY2.0-4P: Set G10 as RX and G9 as TX. Connect the GPS/GNSS module's TX -> G10 and RX -> G9.
 
-#define VERSION_FIRMWARE 1.2  // Firmware Version
+#define VERSION_FIRMWARE 1.3  // Firmware Version
 
 #include <HardwareSerial.h>  // Library for UART serial communication
 #include <M5Unified.h>       // Library for controlling M5Stack hardware
@@ -138,6 +139,9 @@ struct struct_system_state {                        // Structure for storing tem
   unsigned long last_screen_update_millis;          // Stores the millis() timestamp of the last screen update, used to determine when the screen should update again based on settings.screen_update_interval_seconds
   bool screen_on;                                   // Stores information on whether the screen is on
   bool first_loop;                                  // Stores the information from the first loop
+  unsigned long screen_refresh_schedule;            // Stores the millis() value for the scheduled screen update. When millis() is equal to or greater than this value, the screen is updated and this value is set to 0.
+  int loading_icon_position;                        // Stores the last position of the loading icon
+  unsigned long last_millis_shown_loading_icon;     // Stores the value of millis() corresponding to the last time the loading icon was displayed
 };
 
 struct struct_settings {               // Structure for storing settings
@@ -163,17 +167,26 @@ struct struct_settings {               // Structure for storing settings
   bool rotate_screen_90_degrees;       // Rotates the screen by +90° when enabled
 };
 
+struct struct_battery_monitor {       // Structure for storing battery monitoring and filtering data
+  int battery_percentage_raw;         // Stores the latest raw battery percentage reading
+  float battery_percentage_filtered;  // Stores the filtered battery percentage
+  byte battery_percentage_displayed;  // Stores the rounded battery percentage displayed on the screen
+  unsigned long last_reading_millis;  // Stores the timestamp of the last battery reading
+  bool initialized;                   // Indicates whether the battery filter has been initialized
+};  // Ends the battery monitoring structure
+
 struct_gps_data gps_data = {};                // Stores the GPS/GNSS data received from the module, including position, altitude, speed, course, satellite count, HDOP, and date and time
 struct_gps_TripData gps_trip = {};            // Stores trip and route information, including traveled distances, starting position, average moving speed, movement time, and minimum and maximum values
 struct_gps_time gps_time = {};                // Stores the date and time obtained from the GPS/GNSS module, including the first position fix timestamp and the timestamp of the last update
 struct_data_comparison data_comparison = {};  // Stores previous or reference values of GPS/GNSS data, along with additional display and battery information, for comparing changes in system data
-struct_settings settings = {};                // Stores the user's configuration preferences, including communication settings, GPIO pins, display appearance, units of measurement, time zone, and timeouts
 struct_system_state system_state = {};        // Stores temporary system states and timestamps used to manage display updates, screen timeout warnings, button interactions, and screen power status
+struct_settings settings = {};                // Stores the user's configuration preferences, including communication settings, GPIO pins, display appearance, units of measurement, time zone, and timeouts
+struct_battery_monitor battery_monitor = {};  // Creates the battery monitoring structure
 
-TinyGPSPlus gps;                          // Creates the TinyGPSPlus object for parsing GPS/GNSS data
-HardwareSerial gps_serial(1);             // Creates a hardware UART serial interface on UART1
-Preferences preferences;                  // Creates the Preferences object for persistent settings storage
-#define SETTINGS_NAMESPACE "gpssettings"  // Defines the namespace used to store firmware settings in NVS
+TinyGPSPlus gps;                             // Creates the TinyGPSPlus object for parsing GPS/GNSS data
+HardwareSerial gps_serial(1);                // Creates a hardware UART serial interface on UART1
+Preferences preferences;                     // Creates the Preferences object for persistent settings storage
+#define SETTINGS_NAMESPACE "gpsgnssmonitor"  // Defines the namespace used to store firmware settings in NVS
 
 void setup() {
   M5.begin();                                                                                              // Initializes the M5 library
@@ -193,9 +206,15 @@ void setup() {
 
   load_settings();             // Function that retrieves persistent settings and saves them to variables
   if (!validate_settings()) {  // Checks if the settings are valid
-    basic_settings();          // Calls the function that defines the initial settings: baud rate, GPIO RX, and GPIO TX
+    uart_settings();           // Calls the function that defines the initial settings: baud rate, GPIO RX, and GPIO TX
     save_settings();           // If any configuration is invalid, save the settings with valid parameters
   }
+
+  battery_monitor.battery_percentage_raw = M5.Power.getBatteryLevel();                    // Reads the initial battery percentage
+  battery_monitor.battery_percentage_filtered = battery_monitor.battery_percentage_raw;   // Initializes the filtered percentage with the first reading
+  battery_monitor.battery_percentage_displayed = battery_monitor.battery_percentage_raw;  // Initializes the displayed percentage with the first reading
+  battery_monitor.last_reading_millis = millis();                                         // Stores the timestamp of the initial battery reading
+  battery_monitor.initialized = true;                                                     // Indicates that the battery filter has been initialized
 
   apply_rotation();                                                          // Applies screen rotation and flip settings
   M5.Display.setTextColor(settings.theme_color);                             // Setting the text color to settings.theme_color
@@ -217,6 +236,7 @@ void setup() {
   system_state.display_timeout_warning = false;            // system_state.display_timeout_warning is set to false
   system_state.last_button_interaction_millis = millis();  // Stores the value of millis() so that the screen timeout only starts counting at the end of setup()
   system_state.first_loop = true;                          // Indicates that this is the first time the firmware will execute the loop
+  system_state.screen_refresh_schedule = millis() + 1500;  // Stores the value that millis() must reach or exceed for the screen to be updated automatically. The screen should update in 1500 milliseconds
 }
 
 void loop() {
@@ -227,6 +247,11 @@ void loop() {
       update_gps_route();            // Updates route statistics such as traveled distance and average moving speed
       new_gps_position = false;      // Sets new_gps_position to false. This ensures that the firmware only updates the Trip and Route when new information is available from the GPS/GNSS module
     }
+  }
+  if (settings.gps_timeout_seconds != 0 && millis() - gps_time.last_update_millis >= (settings.gps_timeout_seconds * 1000)) {  // Check if the connection to the module has been lost
+    // This check ensures that no speed is recorded and no time in motion is tallied when there is no communication with the module
+    gps_data.speed = 0;          // Resets the current speed
+    gps_trip.is_moving = false;  // Stops movement detection
   }
   update_time_in_motion();  // Function that updates the time spent in motion
 
@@ -244,7 +269,8 @@ void loop() {
     system_state.first_loop = false;  // Indicates that this is no longer the first loop, so there is no need to force a screen refresh as would be required for the initial loop
   }
 
-  M5.update();  // Updates the state of the M5StickS3 hardware, especially buttons and input events
+  M5.update();               // Updates the state of the M5StickS3 hardware, especially buttons and input events
+  update_battery_monitor();  // Updates the battery monitoring and filtering system
 
   if (M5.BtnB.wasPressed()) {        // Checks if button B was pressed.
     button_b_press_time = millis();  // button_b_press_time receives the value of millis(). millis() returns the time in milliseconds since the ESP32 was powered on.
@@ -275,6 +301,14 @@ void loop() {
     }
   }
 
+  // Checks whether there is a scheduled update for the screen
+  if (system_state.screen_refresh_schedule > 0 && millis() >= system_state.screen_refresh_schedule) {
+    draw_screen = true;                        // Forces the screen to be redrawn
+    toggle_screen = true;                      // Forces the screen to be toggled
+    toggle_screen_settings = true;             // Forces the configuration screen to redraw
+    system_state.screen_refresh_schedule = 0;  // Reset the screen refresh schedule
+  }
+
   // Forces a screen refresh when exiting settings or the communication notice
   if (refresh_screen_exit_settings) {  // Check whether you have exited the settings (or the communication notice)
     // Forces a screen refresh within this loop, even without the need to press a button or receive a new update from the GPS/GNSS module
@@ -298,10 +332,16 @@ void loop() {
     }
   }
 
-  // Checks if the time interval is greater than the time limit
-  if (gps_time.last_update_millis != 0 && millis() - gps_time.last_update_millis >= (settings.gps_timeout_seconds * 1000)) {
+  if (settings.gps_timeout_seconds == 0) {                                                                                           // If the GPS timeout is disabled
+    system_state.display_timeout_warning = false;                                                                                    // Remove Communication Warning
+  } else if (gps_time.last_update_millis != 0 && millis() - gps_time.last_update_millis >= (settings.gps_timeout_seconds * 1000)) {  // Checks if the time interval is greater than the time limit
     // Checks if the time interval is one second greater than the time limit
     if (millis() - gps_time.last_update_millis < ((settings.gps_timeout_seconds + 1) * 1000)) {
+      if (system_state.display_timeout_warning == false && system_state.screen_on == false) {  // Check whether the timeout warning was not already being displayed and whether the screen is turned off
+        system_state.screen_on = true;                                                         // Turn on the screen
+        M5.Display.setBrightness(percentage_to_byte(settings.screen_brightness));              // Set the screen brightness based on the percentage value
+        system_state.last_button_interaction_millis = millis();                                // Stores the value of millis() from the current moment
+      }
       system_state.display_timeout_warning = true;  // Enable Communication Warning
     }
   } else {
@@ -314,32 +354,40 @@ void loop() {
   }
 
   if (settings.gps_timeout_seconds != 0 && system_state.display_timeout_warning) {  // Whether the warning should be displayed on the screen
-    // The screen must be redrawn every second to show the duration of the communication issues
-    if (millis() - system_state.last_millis_shown_warning_timeout > 1000) {  // Checks whether the time interval is greater than 1 second
-      system_state.last_millis_shown_warning_timeout = millis();             // Updates the variable with the current millis()
-      draw_screen = true;                                                    // Indicates that the screen needs to be updated
-    }
-    if (draw_screen) {
-      M5.Display.setRotation(horizontal_screen_rotation);  // Standard rotation (screen in landscape orientation, with button A on the left or the right)
-      screen_header("Warning");                            // Draws the header with the title "Warning"
-      M5.Display.setTextSize(2);
-      M5.Display.setTextDatum(top_center);
-      M5.Display.drawString("Communication", M5.Display.width() / 2, 35);
-      M5.Display.drawString("Warning", M5.Display.width() / 2, 55);
-      M5.Display.setTextSize(1);
-      M5.Display.drawString("No updates received for " + millis_to_time(millis() - gps_time.last_update_millis), M5.Display.width() / 2, 90);  // Shows the elapsed time
-      M5.Display.drawString("Press Button A to dismiss", M5.Display.width() / 2, 115);
-      draw_screen = false;  // draw_screen is set to false so the screen isn't drawn every time
-      if ((screen_i == 0 && screen_general_i > 0) || (screen_i == 5 && screen_route_i > 0)) {
-        // If the current screen is the General screen and the general screen index is greater than 0, or if the current screen is the Route Statistics screen and the route statistics screen index is greater than 0
-        M5.Display.setRotation(vertical_screen_rotation);  // Vertical screen (with button A at the bottom or top)
+    if (M5.BtnA.wasPressed()) {                                                     // If button A was pressed
+      if (system_state.screen_on) {                                                 // Check if the screen is on
+        system_state.display_timeout_warning = false;                               // Dismiss the warning
+        draw_screen = true;                                                         // Forces the screen to refresh
+        toggle_screen = true;                                                       // Forces the screen to refresh
+        refresh_screen_exit_settings = true;                                        // Forces the screen to refresh on the next loop, even without the need to press a button or receive a new update from the GPS/GNSS module
+      } else {                                                                      // If the screen is off
+        system_state.screen_on = true;                                              // Turn on the screen
+        M5.Display.setBrightness(percentage_to_byte(settings.screen_brightness));   // Set the screen brightness based on the percentage value
       }
+      draw_screen = true;  // Indicates that the screen needs to be updated
     }
-    if (M5.BtnA.wasPressed()) {                      // If button A was pressed
-      system_state.display_timeout_warning = false;  // Dismiss the warning
-      draw_screen = true;                            // Forces the screen to refresh
-      toggle_screen = true;                          // Forces the screen to refresh
-      refresh_screen_exit_settings = true;           // // Forces the screen to refresh on the next loop, even without the need to press a button or receive a new update from the GPS/GNSS module
+    if (system_state.screen_on) {  // If the screen is on
+      // The screen must be redrawn every second to show the duration of the communication issues
+      if (millis() - system_state.last_millis_shown_warning_timeout > 1000) {  // Checks whether the time interval is greater than 1 second
+        system_state.last_millis_shown_warning_timeout = millis();             // Updates the variable with the current millis()
+        draw_screen = true;                                                    // Indicates that the screen needs to be updated
+      }
+      if (draw_screen) {
+        M5.Display.setRotation(horizontal_screen_rotation);  // Standard rotation (screen in landscape orientation, with button A on the left or the right)
+        screen_header("Warning");                            // Draws the header with the title "Warning"
+        M5.Display.setTextSize(2);
+        M5.Display.setTextDatum(top_center);
+        M5.Display.drawString("Communication", M5.Display.width() / 2, 35);
+        M5.Display.drawString("Warning", M5.Display.width() / 2, 55);
+        M5.Display.setTextSize(1);
+        M5.Display.drawString("No updates received for " + millis_to_time(millis() - gps_time.last_update_millis), M5.Display.width() / 2, 90);  // Shows the elapsed time
+        M5.Display.drawString("Press Button A to dismiss", M5.Display.width() / 2, 115);
+        draw_screen = false;  // draw_screen is set to false so the screen isn't drawn every time
+        if ((screen_i == 0 && screen_general_i > 0) || (screen_i == 5 && screen_route_i > 0)) {
+          // If the current screen is the General screen and the general screen index is greater than 0, or if the current screen is the Route Statistics screen and the route statistics screen index is greater than 0
+          M5.Display.setRotation(vertical_screen_rotation);  // Vertical screen (with button A at the bottom or top)
+        }
+      }
     }
   } else {
     if (system_state.screen_on) {  // Checks if the screen is on
@@ -359,13 +407,20 @@ void update_gps_data() {                // Function responsible for verifying an
   while (gps_serial.available() > 0) {  // Checks for new valid information from the GPS/GNSS module
     gps.encode(gps_serial.read());      // reads data from the GPS/GNSS module
   }
-  if (gps.location.isUpdated() && gps.location.isValid()) {  // Position
-    gps_data.latitude = gps.location.lat();                  // Updates the latitude
-    gps_data.longitude = gps.location.lng();                 // Updates the longitude
-    gps_time.last_update_millis = millis();                  // Stores the millis() value where the last valid information was received
-    new_gps_position = true;                                 // Indicates that there is a new position
-    if (gps_time.first_fix_millis == 0) {                    // Checks whether a valid position did not exist
-      gps_time.first_fix_millis = millis();                  // Stores the time of the first valid position fix since startup
+  if (gps.location.isUpdated() && gps.location.isValid()) {                        // Position
+    gps_data.latitude = gps.location.lat();                                        // Updates the latitude
+    gps_data.longitude = gps.location.lng();                                       // Updates the longitude
+    gps_time.last_update_millis = millis();                                        // Stores the millis() value where the last valid information was received
+    new_gps_position = true;                                                       // Indicates that there is a new position
+    if (gps_time.first_fix_millis == 0) {                                          // Checks whether a valid position did not exist
+      gps_time.first_fix_millis = millis();                                        // Stores the time of the first valid position fix since startup
+      if (system_state.screen_on == false) {                                       // Check if the screen is off
+        system_state.screen_on = true;                                             // Turn on the screen
+        M5.Display.setBrightness(percentage_to_byte(settings.screen_brightness));  // Set the screen brightness based on the percentage value
+        system_state.last_button_interaction_millis = millis();                    // Stores the value of millis() from the current moment
+      } else {                                                                     // If the screen is on
+        system_state.screen_refresh_schedule = millis() + 100;                     // Stores the value that millis() must reach or exceed for the screen to be updated automatically. The screen should update in 100 milliseconds
+      }
     }
   }
   if (gps.altitude.isUpdated() && gps.altitude.isValid()) {  // Altitude
@@ -516,7 +571,7 @@ void update_display() {  // Function responsible for selecting which screen will
       screen_time();
       break;
     case 8:
-      screen_session_info();
+      screen_time_stats();
       break;
     case 9:
       screen_about();
@@ -529,7 +584,7 @@ void update_display() {  // Function responsible for selecting which screen will
       screen_i = 0;
       break;
   }
-  if (draw_screen) {
+  if (draw_screen) {  // Checks if the screen has been updated
     // Check if the timeout warning screen should not be displayed and if the timeout is longer than acceptable
     if (settings.gps_timeout_seconds != 0 && system_state.display_timeout_warning == false && millis() - gps_time.last_update_millis >= (settings.gps_timeout_seconds * 1000)) {
       // Draw a warning symbol
@@ -539,10 +594,21 @@ void update_display() {  // Function responsible for selecting which screen will
       M5.Display.setTextColor(settings.background_color);
       M5.Display.drawString("!", M5.Display.width() - 14, M5.Display.height() - 12);
       // Shows a warning icon when GNSS communication has timed out but the warning screen is not active
+      system_state.screen_refresh_schedule = millis() + 15000;  // Stores the value that millis() must reach or exceed for the screen to be updated automatically. The screen should refresh within 15 seconds in order to update the battery percentage
     }
   }
   if (draw_screen || toggle_screen) {                   // Checks if the screen has been updated
     system_state.last_screen_update_millis = millis();  // Update system_state.last_screen_update_millis with the current millis() value
+  }
+  if (gps_time.first_fix_millis == 0) {  // If the first position fix has not been obtained
+    // Check that the warning icon is not being displayed
+    if (!(settings.gps_timeout_seconds != 0 && system_state.display_timeout_warning == false && millis() - gps_time.last_update_millis >= (settings.gps_timeout_seconds * 1000))) {
+      // Checks whether 100 milliseconds have passed since the last time the loading icon was displayed
+      if (system_state.last_millis_shown_loading_icon == 0 || millis() - system_state.last_millis_shown_loading_icon >= 100) {
+        draw_loading_icon();                                     // Draws the loading icon
+        system_state.last_millis_shown_loading_icon = millis();  // Updates the variable with the current millis()
+      }
+    }
   }
   draw_screen = false;    // draw_screen is set to false, as the screen has already been drawn
   toggle_screen = false;  // toggle_screen is set to false because the screen has already been toggled
@@ -610,27 +676,24 @@ void screen_general_1() {
     M5.Display.setCursor(10, 65);
     M5.Display.setTextSize(1);
     M5.Display.print("SPEED: ");
-    int cursor_x_speed_unit = M5.Display.textWidth("SPEED: ");  // Measure the width of the text
     M5.Display.setTextSize(2);
     M5.Display.print(convert_speed(gps_data.speed, false));
-    cursor_x_speed_unit = cursor_x_speed_unit + M5.Display.textWidth(convert_speed(gps_data.speed, false));
+    int cursor_x_speed_unit = M5.Display.getCursorX();  // Gets the actual X position after printing the speed
     M5.Display.setTextSize(1);
-    M5.Display.setCursor(13 + cursor_x_speed_unit, 72);
+    M5.Display.setCursor(cursor_x_speed_unit + 3, 72);
     M5.Display.println(settings.units_speed_measurement);
     M5.Display.setCursor(130, 65);
     M5.Display.setTextSize(1);
     M5.Display.print("ALT: ");
-    int cursor_x_altitude_unit = M5.Display.textWidth("ALT: ");
     M5.Display.setTextSize(2);
     if (settings.unit_altitude_measurement == "Meters") {
       M5.Display.print(gps_data.altitude, 0);
-      cursor_x_altitude_unit = cursor_x_altitude_unit + M5.Display.textWidth(String(gps_data.altitude, 0));
     } else {
       M5.Display.print(gps_data.altitude * 3.28084, 0);
-      cursor_x_altitude_unit = cursor_x_altitude_unit + M5.Display.textWidth(String(gps_data.altitude * 3.28084, 0));
     }
+    int cursor_x_altitude_unit = M5.Display.getCursorX();  // Gets the actual X position after printing the altitude
     M5.Display.setTextSize(1);
-    M5.Display.setCursor(133 + cursor_x_altitude_unit, 72);
+    M5.Display.setCursor(cursor_x_altitude_unit + 3, 72);
     if (settings.unit_altitude_measurement == "Meters") {
       M5.Display.println("m");
     } else {
@@ -1610,9 +1673,9 @@ void screen_course() {
       M5.Display.setTextColor(settings.background_color);
       M5.Display.setTextDatum(bottom_left);
       if (M5.Power.isCharging()) {
-        M5.Display.drawString("+" + String(M5.Power.getBatteryLevel()) + "%", 10, M5.Display.height() - 3);
+        M5.Display.drawString("+" + String(battery_monitor.battery_percentage_displayed) + "%", 10, M5.Display.height() - 3);
       } else {
-        M5.Display.drawString(String(M5.Power.getBatteryLevel()) + "%", 10, M5.Display.height() - 3);
+        M5.Display.drawString(String(battery_monitor.battery_percentage_displayed) + "%", 10, M5.Display.height() - 3);
       }
       M5.Display.setTextColor(settings.theme_color);
       M5.Display.setTextDatum(top_left);
@@ -1663,22 +1726,20 @@ void screen_time() {
   }
 }
 
-void screen_session_info() {
+void screen_time_stats() {
   if (millis() - gps_trip.last_millis_shown_info > 1000 && millis() - gps_time.last_update_millis >= (settings.gps_timeout_seconds * 1000)) {
     gps_trip.last_millis_shown_info = millis();
     draw_screen = true;
-  }  // 18.5
+  }
   if (draw_screen || toggle_screen) {
-    screen_header("Session Info");
+    screen_header("Time Stats");
     M5.Display.setTextSize(1);
     M5.Display.setTextDatum(middle_left);
     M5.Display.drawString("Time in Motion: ", 10, 43);
     M5.Display.setTextSize(2);
     M5.Display.setTextDatum(middle_right);
     M5.Display.drawString(format_millis_in_motion_clock(gps_trip.time_in_motion_millis, false, true), M5.Display.width() - 10, 43);
-
     M5.Display.drawLine(0, 62, M5.Display.width(), 62, settings.theme_color);
-
     M5.Display.setTextSize(1);
     M5.Display.setTextDatum(middle_left);
     M5.Display.drawString("Trip Time: ", 10, 81);
@@ -1689,9 +1750,7 @@ void screen_session_info() {
     } else {
       M5.Display.drawString(format_millis_in_motion_clock(gps_trip.trip_start_millis, true, true), M5.Display.width() - 10, 81);
     }
-
     M5.Display.drawLine(0, 100, M5.Display.width(), 100, settings.theme_color);
-
     M5.Display.setTextSize(1);
     M5.Display.setTextDatum(middle_left);
     M5.Display.drawString("Fix Time: ", 10, 119);
@@ -1732,27 +1791,29 @@ void screen_about() {
       M5.Display.drawString("M5StickS3-GPS-GNSS-Monitor", 25, 115);
     }
   } else {
-    if (toggle_screen) {
+    if (draw_screen || toggle_screen) {
       screen_header("About");
-      M5.Display.setTextSize(1);
-      M5.Display.setTextDatum(top_center);
-      M5.Display.drawString("GPS & GNSS Monitor - V " + String(VERSION_FIRMWARE, 1), M5.Display.width() / 2, 30);
-      M5.Display.setTextDatum(top_left);
-      M5.Display.setCursor(10, 45);
-      M5.Display.print("GPIO RX: " + String(settings.gpio_rx));
-      M5.Display.print(" - GPIO TX: " + String(settings.gpio_tx));
-      M5.Display.setCursor(10, 60);
-      M5.Display.print("Baud rate: " + String(settings.module_baudrate));
-      M5.Display.drawLine(0, 75, M5.Display.width(), 75, settings.theme_color);
       M5.Display.setTextDatum(top_center);
       M5.Display.setTextSize(1.4f);
-      M5.Display.drawString("Developed by ViniciusHNF", M5.Display.width() / 2, 85);
-      M5.Display.setTextDatum(top_left);
+      M5.Display.drawString("GPS & GNSS Monitor - V " + String(VERSION_FIRMWARE, 1), M5.Display.width() / 2, 30);
       M5.Display.setTextSize(1);
-      M5.Display.setCursor(10, 105);
+      M5.Display.drawString("Developed by ViniciusHNF", M5.Display.width() / 2, 50);
+      M5.Display.setTextDatum(top_left);
+      M5.Display.setCursor(10, 65);
       M5.Display.print("> github.com/viniciushnf");
-      M5.Display.setCursor(10, 120);
+      M5.Display.setCursor(10, 80);
       M5.Display.print("> youtube.com/@ViniciusHNF");
+      M5.Display.drawLine(0, 95, M5.Display.width(), 95, settings.theme_color);
+      M5.Display.setCursor(10, 105);
+      M5.Display.print("GPIO RX: " + String(settings.gpio_rx));
+      M5.Display.print(" - GPIO TX: " + String(settings.gpio_tx));
+      M5.Display.setCursor(10, 120);
+      M5.Display.print("Baud rate: " + String(settings.module_baudrate));
+      if (M5.Power.isCharging()) {
+        M5.Display.print(" - Battery: +" + String(M5.Power.getBatteryLevel()) + "%");
+      } else {
+        M5.Display.print(" - Battery: " + String(M5.Power.getBatteryLevel()) + "%");
+      }
     }
   }
 }
@@ -1774,7 +1835,7 @@ void screen_settings() {
       button_b_pressed = false;       // button_b_pressed is set to false, as the screen has already been toggled
       draw_screen = true;             // Set draw_screen to true to indicate that the screen needs to be redrawn
       toggle_screen = true;           // Set toggle_screen to true to indicate that the screen has been toggled
-      toggle_screen_settings = true;  // toggle_screen_settings is set to true, indicating that the configuration screen needs to be drawn.
+      toggle_screen_settings = true;  // toggle_screen_settings is set to true, indicating that the configuration screen needs to be drawn
     }
     switch (screen_settings_i) {
       case 0:
@@ -1829,7 +1890,7 @@ void screen_settings() {
         screen_settings_module_timeout();
         break;
       case 17:
-        screen_settings_basic_settings();
+        screen_settings_uart_settings();
         break;
       case 18:
         screen_settings_reset_trip();
@@ -1842,7 +1903,10 @@ void screen_settings() {
         screen_settings_i = 0;
         break;
     }
-    toggle_screen_settings = false;
+    if (toggle_screen_settings) {
+      draw_screen = true;  // It is necessary to set draw_screen to true so that the module's warning icon appears correctly once the UART configuration is complete.
+    }
+    toggle_screen_settings = false;  // toggle_screen_settings is set to false to avoid unnecessary screen updates in the settings menu
   } else {
     if (toggle_screen) {
       screen_header("Settings");
@@ -2273,14 +2337,14 @@ void screen_settings_module_timeout() {
   }
 }
 
-void screen_settings_basic_settings() {
+void screen_settings_uart_settings() {
   if (M5.BtnA.wasPressed()) {
-    basic_settings();
+    uart_settings();
     draw_screen = true;  // Forces the screen to redraw
     toggle_screen = true;
   }
   if (draw_screen || toggle_screen_settings) {
-    screen_header("Basic Settings");
+    screen_header("UART Settings");
     M5.Display.setTextDatum(top_center);
     M5.Display.fillRoundRect(10, 35, 220, 60, 10, settings.theme_color);
     M5.Display.setTextSize(2);
@@ -2290,7 +2354,7 @@ void screen_settings_basic_settings() {
     M5.Display.setTextColor(settings.theme_color);
     M5.Display.setTextSize(1);
     M5.Display.drawString("Press button A to", M5.Display.width() / 2, 105);
-    M5.Display.drawString("configure the basic settings", M5.Display.width() / 2, 120);
+    M5.Display.drawString("configure the UART settings", M5.Display.width() / 2, 120);
   }
 }
 
@@ -2392,7 +2456,7 @@ void settings_footer(String settings_title) {
 
 void screen_header(String title) {  // Function responsible for drawing the header box, the screen title, and the battery percentage, and clearing the information from the rest of the screen
   // Checks if the battery percentage, charging status, or screen has changed
-  if (toggle_screen || toggle_screen_settings || data_comparison.battery_percentage != M5.Power.getBatteryLevel() || data_comparison.battery_charging != M5.Power.isCharging()) {
+  if (toggle_screen || toggle_screen_settings || data_comparison.battery_percentage != battery_monitor.battery_percentage_displayed || data_comparison.battery_charging != M5.Power.isCharging()) {
     M5.Display.fillRect(0, 0, 240, 25, settings.theme_color);  // Draw a square
     M5.Display.setTextColor(settings.background_color);        // Set the text color to the background color
     M5.Display.setTextDatum(top_left);                         // Setting the text datum to top and left
@@ -2404,15 +2468,15 @@ void screen_header(String title) {  // Function responsible for drawing the head
       M5.Display.setTextSize(2);                               // Setting the text size to 2
       M5.Display.drawString(title, 10, 5);                     // Print the title centered at the top
     }
-    M5.Display.setTextSize(2);                                                                            // Setting the text size to 2
-    M5.Display.setTextDatum(top_right);                                                                   // Setting the text datum to top and right
-    if (M5.Power.isCharging() || data_comparison.battery_charging) {                                      // Check if it is charging
-      M5.Display.drawString("+" + String(M5.Power.getBatteryLevel()) + "%", M5.Display.width() - 10, 5);  // Prints the + and the battery percentage
-    } else {                                                                                              // If it is not charging
-      M5.Display.drawString(String(M5.Power.getBatteryLevel()) + "%", M5.Display.width() - 10, 5);        // prints the battery percentage
-    }
-    data_comparison.battery_percentage = M5.Power.getBatteryLevel();
-    data_comparison.battery_charging = M5.Power.isCharging();
+    M5.Display.setTextSize(2);                                                                                              // Setting the text size to 2
+    M5.Display.setTextDatum(top_right);                                                                                     // Setting the text datum to top and right
+    if (M5.Power.isCharging() || data_comparison.battery_charging) {                                                        // Checks whether the battery is charging
+      M5.Display.drawString("+" + String(battery_monitor.battery_percentage_displayed) + "%", M5.Display.width() - 10, 5);  // Displays the filtered battery percentage with a charging indicator
+    } else {                                                                                                                // Executes when the battery is not charging
+      M5.Display.drawString(String(battery_monitor.battery_percentage_displayed) + "%", M5.Display.width() - 10, 5);        // Displays the filtered battery percentage
+    }  // Ends the charging status condition
+    data_comparison.battery_percentage = battery_monitor.battery_percentage_displayed;  // Stores the displayed battery percentage for future comparisons
+    data_comparison.battery_charging = M5.Power.isCharging();                           // Stores the current battery charging status
   }
   M5.Display.fillRect(0, 25, 240, 110, settings.background_color);  // Draw a square with the background color
   M5.Display.setTextColor(settings.theme_color);                    // Setting the text color to settings.theme_color
@@ -2420,7 +2484,7 @@ void screen_header(String title) {  // Function responsible for drawing the head
 }
 
 void screen_header_vertical(String title, bool bg_color) {  // It does the same thing as the standard function, but with the screen in portrait mode
-  if (toggle_screen || toggle_screen_settings || data_comparison.battery_percentage != M5.Power.getBatteryLevel() || data_comparison.battery_charging != M5.Power.isCharging()) {
+  if (toggle_screen || toggle_screen_settings || data_comparison.battery_percentage != battery_monitor.battery_percentage_displayed || data_comparison.battery_charging != M5.Power.isCharging()) {
     if (bg_color) {
       M5.Display.fillRect(0, 0, M5.Display.width(), 15, settings.theme_color);
     } else {
@@ -2436,13 +2500,13 @@ void screen_header_vertical(String title, bool bg_color) {  // It does the same 
     M5.Display.setFont(&fonts::Font0);
     M5.Display.drawString(title, 5, 4);
     M5.Display.setTextDatum(top_right);
-    if (M5.Power.isCharging() || data_comparison.battery_charging) {
-      M5.Display.drawString("+" + String(M5.Power.getBatteryLevel()) + "%", M5.Display.width() - 5, 4);
-    } else {
-      M5.Display.drawString(String(M5.Power.getBatteryLevel()) + "%", M5.Display.width() - 5, 4);
-    }
-    data_comparison.battery_percentage = M5.Power.getBatteryLevel();
-    data_comparison.battery_charging = M5.Power.isCharging();
+    if (M5.Power.isCharging() || data_comparison.battery_charging) {                                                       // Checks whether the battery is charging
+      M5.Display.drawString("+" + String(battery_monitor.battery_percentage_displayed) + "%", M5.Display.width() - 5, 4);  // Displays the filtered battery percentage with a charging indicator
+    } else {                                                                                                               // Executes when the battery is not charging
+      M5.Display.drawString(String(battery_monitor.battery_percentage_displayed) + "%", M5.Display.width() - 5, 4);        // Displays the filtered battery percentage
+    }  // Ends the charging status condition
+    data_comparison.battery_percentage = battery_monitor.battery_percentage_displayed;  // Stores the displayed battery percentage for future comparisons
+    data_comparison.battery_charging = M5.Power.isCharging();                           // Stores the current battery charging status
   }
   if (bg_color) {
     M5.Display.fillRect(0, 15, M5.Display.width(), M5.Display.height() - 15, settings.background_color);
@@ -2455,17 +2519,58 @@ void screen_header_vertical(String title, bool bg_color) {  // It does the same 
   M5.Display.setTextDatum(top_center);
 }
 
-void basic_settings() {
-  bool show_basic_settings_message = true;
+void draw_loading_icon() {
+  int background_radius = 10;                                           // Defines the outer circle radius
+  int center_x = M5.Display.width() - (background_radius + 5);          // Defines the center position with 5 pixels of margin from the right edge
+  int center_y = M5.Display.height() - (background_radius + 5);         // Defines the center position with 5 pixels of margin from the bottom edge
+  M5.Display.fillCircle(center_x, center_y, background_radius, WHITE);  // Draws the white circular background
+  uint16_t loading_color;                                               // Creates the variable responsible for the arc's color
+  int arc_angle;                                                        // Creates the variable responsible for the arc's angle
+  if (gps_time.month != 0) {                                            // Check whether the month has been updated, which means that some communication has already taken place
+    arc_angle = 180;                                                    // Sets the arc angle of the loading icon to 180 degrees
+    loading_color = 0x7DFF;                                             // Sets the loading icon color to 0x7DFF
+  } else {                                                              // If a month has not yet been defined
+    arc_angle = 90;                                                     // Sets the arc angle of the loading icon to 90 degrees
+    loading_color = 0x0013;                                             // Sets the loading icon color to 0x0013
+  }
+  int initial_angle = system_state.loading_icon_position;                                                                           // Defines the initial angle
+  int final_angle = (initial_angle + arc_angle) % 360;                                                                              // Calculates the final angle and keeps it between 0 and 359 degrees
+  M5.Display.fillArc(center_x, center_y, background_radius - 5, background_radius - 2, initial_angle, final_angle, loading_color);  // Draws the solid arc
+  system_state.loading_icon_position = (system_state.loading_icon_position + 15) % 360;                                             // Advances the loading icon by 15 degrees
+}
+
+void update_battery_monitor() {                                           // Function responsible for updating and filtering battery percentage readings
+  if (millis() - battery_monitor.last_reading_millis >= 500) {            // Checks whether 500 milliseconds have elapsed since the last battery reading
+    battery_monitor.last_reading_millis = millis();                       // Updates the timestamp of the latest battery reading
+    battery_monitor.battery_percentage_raw = M5.Power.getBatteryLevel();  // Reads the current raw battery percentage
+    float alpha = 0.05f;                                                  // Defines strong smoothing for battery levels of 30% or higher
+    float display_threshold = 0.75f;                                      // Defines the minimum percentage change required to update the display
+    if (battery_monitor.battery_percentage_filtered < 15.0f) {            // Checks whether the filtered battery percentage is below 15%
+      alpha = 0.70f;                                                      // Increases responsiveness when the battery level is below 15%
+      display_threshold = 0.25f;                                          // Allows smaller percentage changes to appear on the display
+    } else if (battery_monitor.battery_percentage_filtered < 30.0f) {     // Checks whether the filtered battery percentage is between 15% and 29%
+      alpha = 0.35f;                                                      // Uses moderate responsiveness when the battery level is between 15% and 29%
+      display_threshold = 0.50f;                                          // Allows moderate percentage changes to appear on the display
+    }  // Ends the adaptive smoothing factor selection
+    battery_monitor.battery_percentage_filtered += alpha * (battery_monitor.battery_percentage_raw - battery_monitor.battery_percentage_filtered);  // Applies the exponential moving average filter
+    battery_monitor.battery_percentage_filtered = constrain(battery_monitor.battery_percentage_filtered, 0.0f, 100.0f);                             // Keeps the filtered percentage within the valid battery percentage range
+    if (fabsf(battery_monitor.battery_percentage_filtered - battery_monitor.battery_percentage_displayed) >= display_threshold) {                   // Checks whether the filtered percentage has changed enough to update the display
+      battery_monitor.battery_percentage_displayed = (byte)roundf(battery_monitor.battery_percentage_filtered);                                     // Updates the displayed battery percentage
+    }  // Ends the display update condition
+  }  // Ends the battery reading interval condition
+}  // Ends the battery monitoring update function
+
+void uart_settings() {
+  bool show_uart_settings_message = true;
   bool update_message_display = true;
-  while (show_basic_settings_message) {
+  while (show_uart_settings_message) {
     M5.update();
     if (update_message_display) {
       M5.Display.fillScreen(settings.background_color);
       M5.Display.setTextSize(2);
       M5.Display.setTextColor(settings.theme_color);
       M5.Display.setTextDatum(top_center);
-      M5.Display.drawString("Basic Settings", M5.Display.width() / 2, 10);
+      M5.Display.drawString("UART Settings", M5.Display.width() / 2, 10);
       M5.Display.setTextSize(1);
       M5.Display.drawString("Set GPIO RX, GPIO TX, and baud rate", M5.Display.width() / 2, 40);
       M5.Display.drawString("to match your GNSS module.", M5.Display.width() / 2, 55);
@@ -2477,7 +2582,7 @@ void basic_settings() {
     }
     update_message_display = false;
     if (M5.BtnA.wasPressed()) {
-      show_basic_settings_message = false;
+      show_uart_settings_message = false;
     }
   }
   set_gpio_rx();
@@ -2493,13 +2598,14 @@ void basic_settings() {
   M5.Display.setTextSize(2);
   M5.Display.setTextColor(settings.theme_color);
   M5.Display.setTextDatum(top_center);
-  M5.Display.drawString("Basic Settings", M5.Display.width() / 2, 10);
+  M5.Display.drawString("UART Settings", M5.Display.width() / 2, 10);
   M5.Display.drawString("completed", M5.Display.width() / 2, 30);
   M5.Display.setTextDatum(top_left);
   M5.Display.drawString("GPIO RX: " + String(settings.gpio_rx), 15, 60);
   M5.Display.drawString("GPIO TX: " + String(settings.gpio_tx), 15, 85);
   M5.Display.drawString("Baud Rate: " + String(settings.module_baudrate), 15, 110);
-  delay(3000);  // Waiting time of 3000 milliseconds
+  delay(3000);                                            // Waiting time of 3000 milliseconds
+  system_state.screen_refresh_schedule = millis() + 300;  // Stores the value that millis() must reach or exceed for the screen to be updated automatically. The screen should update in 300 milliseconds
 }
 
 void set_baudrate() {
@@ -3063,7 +3169,7 @@ void load_settings() {                                           // Loads the sa
     // No persistent settings were found, so initialize defaults and require the user to select the GNSS baud rate
     preferences.end();       // Closes the Preferences namespace
     set_default_settings();  // Loads the default firmware settings
-    basic_settings();        // Calls the function that defines the initial settings: baud rate, GPIO RX, and GPIO TX
+    uart_settings();         // Calls the function that defines the initial settings: baud rate, GPIO RX, and GPIO TX
     save_settings();         // Saves the settings
     return;
   }
