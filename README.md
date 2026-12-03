@@ -207,7 +207,7 @@ Available baud rates:
 `9600`, `19200`, `38400`, `57600`, `115200`
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/viniciushnf/M5StickS3-GPS-GNSS-Monitor/refs/heads/main/images/basic-settings-steps.webp" alt="UART Settings configuration workflow" width="100%">
+  <img src="https://raw.githubusercontent.com/viniciushnf/M5StickS3-GPS-GNSS-Monitor/refs/heads/main/images/uart-configuration-steps.webp" alt="UART Settings configuration workflow" width="100%">
 </p>
 
 The same GPIO cannot be selected for both RX and TX. Not every GPIO listed in the menu is physically accessible on the StickS3. The list is intentionally broad so the firmware can be adapted to other compatible hardware, including other devices in the M5Stack family. A menu option does not mean that the pin is exposed or suitable on every device: check the target board's pinout before selecting it.
