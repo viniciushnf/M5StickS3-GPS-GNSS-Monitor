@@ -87,7 +87,7 @@ The Settings menu lets you customize the display, communication, measurement for
 | **Time Format** | Selects 24-hour or 12-hour time. |
 | **Screen Update** | Selects automatic screen updates or a fixed refresh interval. |
 | **Module Timeout** | Sets when the Communication Warning appears, or disables the warning. |
-| **Basic Settings** | Displays and configures the UART RX GPIO, TX GPIO, and module baud rate. |
+| **UART Settings** | Displays and configures the UART RX GPIO, TX GPIO, and module baud rate. |
 | **Reset Trip** | Resets trip-related timers, distances, and statistics. |
 | **Exit** | Leaves Settings and returns to the General screen. |
 
@@ -96,7 +96,7 @@ The Settings menu lets you customize the display, communication, measurement for
 - **Button B — short press:** move to the next setting.
 - **Button B — long press:** move to the previous setting.
 - **Button A:** change, select, or confirm the current setting.
-- The **Basic Settings** workflow uses Button B to cycle through choices and Button A to confirm each choice.
+- The **UART Settings** workflow uses Button B to cycle through choices and Button A to confirm each choice.
 
 ---
 
@@ -194,11 +194,11 @@ The first fixes after a GPS/GNSS receiver starts may be less stable than later r
 
 For more representative trip statistics, wait until the module's readings and position quality have settled, then open **Settings → Reset Trip** and reset the trip data. The firmware will calculate the trip values again from the data received after the reset. This is a practical recommendation, not a guarantee of a particular accuracy level.
 
-### ➡️ Basic Settings: UART pins and baud rate
+### ➡️ UART Settings: UART pins and baud rate
 
-The **Basic Settings** screen displays the current RX GPIO, TX GPIO, and baud rate. It also provides a guided workflow to change them.
+The **UART Settings** screen displays the current RX GPIO, TX GPIO, and baud rate. It also provides a guided workflow to change them.
 
-Basic Settings is shown automatically when the firmware starts and cannot find saved settings in NVS—for example, the first time the firmware runs or after the saved configuration has been cleared. Follow the on-screen instructions to choose the RX GPIO, TX GPIO, and baud rate.
+UART Settings is shown automatically when the firmware starts and cannot find saved settings in NVS—for example, the first time the firmware runs or after the saved configuration has been cleared. Follow the on-screen instructions to choose the RX GPIO, TX GPIO, and baud rate.
 
 Available GPIO choices:
 
@@ -209,7 +209,7 @@ Available baud rates:
 `9600`, `19200`, `38400`, `57600`, `115200`
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/viniciushnf/M5StickS3-GPS-GNSS-Monitor/refs/heads/main/images/basic-settings-steps.webp" alt="Basic Settings configuration workflow" width="100%">
+  <img src="https://raw.githubusercontent.com/viniciushnf/M5StickS3-GPS-GNSS-Monitor/refs/heads/main/images/basic-settings-steps.webp" alt="UART Settings configuration workflow" width="100%">
 </p>
 
 The same GPIO cannot be selected for both RX and TX. Not every GPIO listed in the menu is physically accessible on the StickS3. The list is intentionally broad so the firmware can be adapted to other compatible hardware, including other devices in the M5Stack family. A menu option does not mean that the pin is exposed or suitable on every device: check the target board's pinout before selecting it.
@@ -306,7 +306,7 @@ If a valid HDOP value has not yet been obtained, the firmware displays **No Fix*
 
 The ESP32 includes **NVS (Non-Volatile Storage)**, a storage area that retains small configuration values when the device is restarted or powered off. GPS & GNSS Monitor uses NVS to save its settings, such as UART pins and baud rate, display colors and brightness, orientation, screen timeout and refresh interval, communication timeout, minimum trip speed, units, coordinate format, timezone, and date/time formats.
 
-Settings are saved when changed, so ordinary customization does not require editing the source code. If the firmware cannot find a saved configuration, it opens the Basic Settings setup workflow at startup.
+Settings are saved when changed, so ordinary customization does not require editing the source code. If the firmware cannot find a saved configuration, it opens the UART Settings setup workflow at startup.
 
 ---
 
@@ -332,7 +332,7 @@ The firmware offers these module baud rates:
 
 `9600`, `19200`, `38400`, `57600`, `115200`
 
-The selected rate must match the rate at which the module sends UART data. If the rates do not match, the StickS3 may receive unreadable data or no valid GPS/GNSS information. The baud rate selected in **Basic Settings** is the module communication rate; it is separate from the baud rate used by a computer when flashing the firmware.
+The selected rate must match the rate at which the module sends UART data. If the rates do not match, the StickS3 may receive unreadable data or no valid GPS/GNSS information. The baud rate selected in **UART Settings** is the module communication rate; it is separate from the baud rate used by a computer when flashing the firmware.
 
 ### Voltage and UART logic-level safety
 
@@ -407,7 +407,7 @@ Available baud rates:
 
 `9600`, `19200`, `38400`, `57600`, `115200`
 
-These settings are available on the **Basic Settings** screen. Press Button A to enter the configuration workflow, use Button B to cycle through the available choices, and press Button A to confirm each one. The same GPIO cannot be used for RX and TX.
+These settings are available on the **UART Settings** screen. Press Button A to enter the configuration workflow, use Button B to cycle through the available choices, and press Button A to confirm each one. The same GPIO cannot be used for RX and TX.
 
 The GPIO list includes pins intended to make the firmware adaptable to other hardware, including other M5Stack devices. Some listed pins may not be physically exposed on the M5StickS3, or may not be suitable for a particular connector or peripheral. Selecting a GPIO in the menu does not make it physically accessible. Check your board's pinout and confirm that the selected pins are available before connecting the module.
 
@@ -524,7 +524,7 @@ Use this method if you want to compile the source code yourself or modify the fi
 8. Compile the sketch to check for errors.
 9. Upload the firmware to the device.
 10. Restart the StickS3 if necessary.
-11. Connect the GPS/GNSS module and configure the module's baud rate and UART GPIOs in **Basic Settings** so they match the module and wiring.
+11. Connect the GPS/GNSS module and configure the module's baud rate and UART GPIOs in **UART Settings** so they match the module and wiring.
 
 See the official [M5StickS3 Arduino programming documentation](https://docs.m5stack.com/en/arduino/m5sticks3/program) for board setup and upload guidance.
 
