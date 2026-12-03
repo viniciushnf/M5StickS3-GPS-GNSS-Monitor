@@ -43,7 +43,15 @@ Version released on: December 2, 2026.
 
 * **Code and Visual Improvements:** Made internal code improvements to enhance the behavior of existing features, improve code organization, and refine the visual presentation of the interface.
 
-Release files:
+#### Tested and Compiled With
+
+Version 1.3 was tested and compiled into a firmware binary (`.bin`) using the following versions:
+
+* **M5Stack Board:** 3.3.10
+* **M5Unified Library:** 0.3.1
+* **TinyGPSPlus Library:** 1.0.3
+
+#### Release files:
 
 * Source code: `GPS_GNSS_Monitor-v1.3.ino`
 * Compiled firmware: `GPS_GNSS_Monitor-v1.3.bin`
@@ -96,7 +104,7 @@ Version 1.2 significantly expands the configuration capabilities of GPS & GNSS M
 
 - **Adaptive Screen Headers:** Screen titles containing more than 12 characters now use a slightly smaller font to improve readability and help accommodate longer titles.
 
-Release files:
+#### Release files:
 
 - Source code: `GPS_GNSS_Monitor-v1.2.ino`
 - Compiled firmware: `GPS_GNSS_Monitor-v1.2.bin`
@@ -117,7 +125,7 @@ Version 1.1 expands the display options and improves how key navigation informat
 - **Graphical speed comparison:** A new speed indicator visually compares current speed with average, minimum, and maximum recorded speeds.
 - **Improved visual presentation:** New fonts, larger numerical values, and better-organized information make key GPS/GNSS data easier to read.
 
-**Release files:**
+#### Release files:
 
 - Source code: `GPS_GNSS_Monitor-v1.1.ino`
 - Compiled firmware: `GPS_GNSS_Monitor-v1.1.bin`
@@ -144,7 +152,7 @@ Version 1.0 established the core GPS & GNSS Monitor firmware for the M5StickS3. 
 
 - The initial set of monitoring screens, GNSS data presentation, trip/route statistics, configurable settings, and persistent configuration storage.
 
-**Release files:**
+#### Release files:
 
 - Source code: `GPS_GNSS_Monitor-v1.0.ino`
 - Compiled firmware: `GPS_GNSS_Monitor-v1.0.bin`
