@@ -10,20 +10,18 @@ The firmware is intended for portable navigation, GPS/GNSS module testing, field
 
 ## 🚀 Purpose and Features
 
-The firmware receives and parses GPS/GNSS NMEA data and presents it on the StickS3 display. Its main features include:
+The firmware receives data from a GPS/GNSS module, processes the information, and displays it in an organized way across different screens. It provides real-time positioning information, navigation data, and trip statistics, along with several customization options that allow users to adjust the display, measurements, and device behavior according to their preferences.
 
-- **Live GPS/GNSS data:** position, satellite count, HDOP, speed, altitude, course, date and time.
-- **Position formats:** decimal degrees, degrees/minutes/seconds (DMS), and degrees/decimal minutes (DM).
-- **Position Quality:** a firmware-generated description based on HDOP.
-- **Trip and route statistics:** straight-line distance from the starting point, accumulated route distance, average moving speed, minimum and maximum speed, minimum and maximum altitude, and time in motion.
-- **Session timers:** time in motion, trip time, and time since the first valid GPS/GNSS fix.
-- **Configurable communication:** UART RX/TX GPIO selection and baud rate.
-- **Display customization:** theme and background colors, brightness, screen timeout, and screen orientation.
-- **Configurable screen refresh:** automatic updates or fixed intervals.
-- **Communication warning:** an optional warning if new module data stops arriving.
-- **Configurable units and time display:** speed, altitude, distance, coordinate format, date format, time format, and timezone.
-- **Persistent settings:** configuration is saved in the ESP32's NVS and retained after restart.
-- **Button-based controls:** navigate screens and change settings without a computer.
+- **Live GPS/GNSS Monitoring:** real-time position, satellite reception, signal quality (HDOP), speed, altitude, course, date, and time.
+- **Position and Navigation Data:** configurable coordinate formats and position quality indicators.
+- **Trip and Route Statistics:** accumulated route distance, average, minimum and maximum speed, altitude records, and time in motion.
+- **Distance and Time Tracking:** straight-line distance from the starting position, trip duration, and time since the first valid GPS/GNSS fix.
+- **GPS/GNSS Module Configuration:** customizable UART RX/TX GPIO pins and communication baud rate.
+- **Display Customization:** configurable colors, brightness, screen orientation, and automatic screen timeout.
+- **Flexible Data Display:** configurable measurement units, coordinate formats, date and time formats, and screen refresh intervals.
+- **Communication Monitoring:** configurable timeout detection to identify interruptions in communication with the GPS/GNSS module.
+- **Standalone Operation:** navigate screens and configure firmware settings directly using the device buttons, without requiring a computer.
+- **Persistent Configuration:** settings are stored in the ESP32's non-volatile storage (NVS) and retained after restarting the device.
 
 ---
 
@@ -47,8 +45,8 @@ The firmware has main monitoring screens and a separate Settings menu. Button B 
 | **Route Stats** | Shows accumulated route distance, average moving speed, minimum and maximum speed, and time in motion. It has one landscape view and two portrait views. |
 | **Course** | Shows the direction of travel calculated from GPS/GNSS course data. Course is based on movement, not a magnetic compass. |
 | **Time** | Shows the date and time received from the module, adjusted using the configured timezone. |
-| **Session Info** | Shows Time in Motion, Trip Time, and Fix Time. |
-| **About** | Shows firmware information, including the version, selected RX/TX GPIOs, and baud rate. Button A switches to a second view with developer information and the GitHub repository link. |
+| **Time Stats** | Shows Time in Motion, Trip Time, and Fix Time. |
+| **About** | Shows firmware information, including the version, selected RX/TX GPIOs, baud rate and raw battery percentage. Button A switches to a second view with developer information and the GitHub repository link. |
 | **Settings** | Allows access to the settings screens. |
 
 #### Navigating the main screens
@@ -166,9 +164,9 @@ The **Distance** screen measures the straight-line distance from the trip's star
 
 This is different from Route Distance. If you travel along winding roads or walk around an area and return close to the starting point, the straight-line distance can be small even though the actual route was much longer.
 
-### ➡️ Session Info: Time in Motion, Trip Time, and Fix Time
+### ➡️ Time Stats: Time in Motion, Trip Time, and Fix Time
 
-The **Session Info** screen shows three different timers:
+The **Time Stats** screen shows three different timers:
 
 - **Time in Motion:** accumulated time when the reported speed is equal to or greater than Min. Trip Speed.
 - **Trip Time:** elapsed time since the trip timer started. Unlike Time in Motion, it includes time spent stationary or moving below the minimum speed threshold.
@@ -235,6 +233,28 @@ A fixed display refresh interval does not change the GPS/GNSS module's output ra
 
 When the display turns off, GPS/GNSS data processing continues. Press **Button A** to turn the display back on. Disabling the timeout keeps the display on until it is turned off by another action or the device loses power. Using a timeout can reduce the time the display remains illuminated and may help save battery power.
 
+### ➡️ Automatic Screen Wake-Up
+
+When Screen Timeout is enabled, the display can automatically turn on when important GPS/GNSS events occur, even if it was previously turned off due to inactivity.
+
+The screen automatically wakes up in two situations:
+
+* **First GPS/GNSS Fix:** When the first valid position fix is obtained.
+* **Module Timeout:** When communication with the GPS/GNSS module is interrupted and the configured timeout is reached.
+
+This allows the user to notice important changes in GPS/GNSS status without manually turning the screen back on.
+
+### ➡️ GPS/GNSS Loading Indicator
+
+An animated loading indicator appears in the bottom-right corner of the display while waiting for the first valid GPS/GNSS position fix.
+
+The indicator has two states:
+
+* **90-degree arc:** Displayed before date information is received from the GPS/GNSS module.
+* **180-degree arc:** Displayed once date information is received, indicating that communication has started.
+
+The indicator rotates continuously and disappears once the first valid position fix is obtained. It provides visual feedback about the initialization process but does not represent satellite signal strength or positioning accuracy.
+
 ### ➡️ Module Timeout and Communication Warning
 
 The firmware checks whether new GPS/GNSS module data is arriving. **Module Timeout** controls when the **Communication Warning** appears if no new data is received.
@@ -247,6 +267,14 @@ The warning does not stop the firmware. Press **Button A** to dismiss it. Choosi
   <img src="https://raw.githubusercontent.com/viniciushnf/M5StickS3-GPS-GNSS-Monitor/refs/heads/main/images/screen-warning.jpg" alt="Communication Warning screen" width="40%">
   <img src="https://raw.githubusercontent.com/viniciushnf/M5StickS3-GPS-GNSS-Monitor/refs/heads/main/images/screen-general-warning.jpg" alt="Communication Warning on General screen" width="40%">
 </p>
+
+### ➡️ Screen Refresh Without GPS/GNSS Communication
+
+When Module Timeout is enabled and communication with the GPS/GNSS module is interrupted, the display is automatically refreshed every 15 seconds.
+
+This ensures that the battery percentage shown in the screen header continues to be updated even when no new GPS/GNSS data is being received.
+
+This refresh interval is independent of the Screen Update setting.
 
 ### ➡️ Course is direction of travel, not a compass
 
@@ -301,6 +329,24 @@ The firmware also handles date changes when the time adjusted to the selected ti
 | `≥ 5.0` | Very Poor |
 
 If a valid HDOP value has not yet been obtained, the firmware displays **No Fix**. Position Quality appears on the **Position**, **Speed**, and **Altitude** screens where applicable to the displayed layout.
+
+### ➡️ Battery Monitoring and Percentage Filtering
+
+The firmware uses an adaptive battery filtering system to reduce fluctuations in the displayed battery percentage.
+
+The system uses an Exponential Moving Average (EMA) filter, which smooths battery readings over time. The filtering strength automatically adjusts according to the current filtered battery level:
+
+| Battery Level | Alpha | Display Threshold |
+| --- | --- | --- |
+| 30% or higher | `0.05` | `0.75` |
+| 15% to below 30% | `0.35` | `0.50` |
+| Below 15% | `0.70` | `0.25` |
+
+A lower Alpha provides stronger smoothing and greater stability, while a higher Alpha makes the displayed percentage respond more quickly to battery changes.
+
+The Display Threshold prevents small fluctuations from immediately changing the displayed percentage. The filtered value must reach the corresponding threshold before the displayed percentage is updated.
+
+The battery percentage shown in the screen header uses this filtering system. The first About screen, however, displays the raw battery percentage directly from M5Unified, without filtering.
 
 ### ➡️ NVS: saving configuration
 
