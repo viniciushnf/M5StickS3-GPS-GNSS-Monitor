@@ -474,7 +474,7 @@ M5Burner is a convenient option because it lets you install the firmware without
 #### You can access the Firmware page in M5Burner in one of the following ways:
 
 - Visit [burner.m5stack.com](https://burner.m5stack.com/), select **StickS3**, and search for `GPS & GNSS Monitor`.
-- Open the firmware directly through this link: [https://burner.m5stack.com/JULA73](https://burner.m5stack.com/JULA73).
+- Open the firmware directly through this link: [burner.m5stack.com/JULA73](https://burner.m5stack.com/JULA73).
 
 > **💡 Recommendation:** For the best experience when using M5Burner, I recommend using **Google Chrome**.
 
